@@ -27,16 +27,26 @@ app.post("/jwt", async (req, res) => {
   const token = jwt.sign({ email }, process.env.JWT_SECRET_KEY);
   res.send({ token, message: "JWT Created Successfully!" });
 });
-// Verify jwt
+
+// verify JWT Token
 const verifyJwt = (req, res, next) => {
-  const token = req?.headers?.authorization;
-  // console.log(token)
-  if (!token) return res.status(401).send({ message: "Unauthorized Access!" });
+  const authHeader = req.headers.authorization;
+
+  // 1. Check if token exists
+  if (!authHeader || !authHeader.startsWith("Bearer ")) {
+    return res.status(401).send({ message: "Unauthorized Access!" });
+  }
+
+  const token = authHeader.split(" ")[1];
+
+  // 2. Verify token
   jwt.verify(token, process.env.JWT_SECRET_KEY, (err, decoded) => {
     if (err) {
-      console.log(err);
+      console.error("JWT Verification Error:", err);
       return res.status(401).send({ message: "Unauthorized Access!" });
     }
+
+    // 3. Attach decoded data (e.g. email) to request
     req.tokenEmail = decoded.email;
     next();
   });
@@ -92,10 +102,12 @@ async function run() {
     // GET user by email
     app.get("/users/email", verifyJwt, async (req, res) => {
       const email = req.query.email;
-      const decodedEmail = req.decoded;
+      const decodedEmail = req.tokenEmail;
 
+      console.log("User from JWT ==>", decodedEmail);
+      console.log("User from query ==>", email);
       if (decodedEmail !== email) {
-        res.status(403).send({ message: "" });
+        res.status(403).send({ message: "Forbidden Access!" });
       }
       try {
         if (!email) {
@@ -118,7 +130,7 @@ async function run() {
     });
 
     //Teachers Zone
-    // Be a teacher - prevent duplicate request for the same category
+    // Be a teacher
     app.post("/teacher-requests", async (req, res) => {
       try {
         const request = req.body;
