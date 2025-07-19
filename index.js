@@ -72,6 +72,43 @@ async function run() {
     const usersCollection = db.collection("users");
     const teacherRequestsCollection = db.collection("teacherRequests");
 
+    // Role based middleware
+    // verifyAdmin middleware
+    const verifyAdmin = async (req, res, next) => {
+      const email = req.tokenEmail;
+      const user = await usersCollection.findOne({ email });
+
+      if (!user || user.role !== "admin") {
+        return res.status(403).send({ message: "Forbidden: Admins only!" });
+      }
+
+      next();
+    };
+
+    // verifyTeacher middleware
+    const verifyTeacher = async (req, res, next) => {
+      const email = req.tokenEmail;
+      const user = await usersCollection.findOne({ email });
+
+      if (!user || user.role !== "teacher") {
+        return res.status(403).send({ message: "Forbidden: Teachers only!" });
+      }
+
+      next();
+    };
+
+    // verifyStudent middleware
+    const verifyStudent = async (req, res, next) => {
+      const email = req.tokenEmail;
+      const user = await req.db.collection("users").findOne({ email });
+
+      if (!user || user.role !== "student") {
+        return res.status(403).send({ message: "Forbidden: Students only!" });
+      }
+
+      next();
+    };
+
     // Users Zone
     // Create user
     app.post("/users", async (req, res) => {
@@ -129,9 +166,30 @@ async function run() {
       }
     });
 
+    // Get a user role
+    app.get("/users/role", verifyJwt, async (req, res) => {
+      const email = req.query.email;
+
+      if (req.tokenEmail !== email) {
+        return res.status(403).send({ message: "Forbidden Access!" });
+      }
+      if(!email){
+        return res.status(400).send({error: 'Email is required!'})
+      }
+
+      try {
+        const user = await usersCollection.findOne({ email });
+        if (!user) return res.status(404).send({ role: "student" });
+
+        res.send({ role: user.role });
+      } catch (err) {
+        res.status(500).send({ message: err.message });
+      }
+    });
+
     //Teachers Zone
     // Be a teacher
-    app.post("/teacher-requests", async (req, res) => {
+    app.post("/teacher-requests", verifyJwt, async (req, res) => {
       try {
         const request = req.body;
 
@@ -157,31 +215,35 @@ async function run() {
     });
 
     // Resubmitting request
-    app.patch("/teacher-requests/:email/resubmit", async (req, res) => {
-      const email = req.params.email;
-      try {
-        const result = await teacherRequestsCollection.updateOne(
-          { email },
-          {
-            $set: {
-              status: "pending",
-              requested_at: new Date(),
-            },
+    app.patch(
+      "/teacher-requests/:email/resubmit",
+      verifyJwt,
+      async (req, res) => {
+        const email = req.params.email;
+        try {
+          const result = await teacherRequestsCollection.updateOne(
+            { email },
+            {
+              $set: {
+                status: "pending",
+                requested_at: new Date(),
+              },
+            }
+          );
+
+          if (result.modifiedCount === 0) {
+            return res
+              .status(404)
+              .send({ message: "Request not found or already pending." });
           }
-        );
 
-        if (result.modifiedCount === 0) {
-          return res
-            .status(404)
-            .send({ message: "Request not found or already pending." });
+          res.send({ message: "Request resubmitted successfully." });
+        } catch (error) {
+          console.error("Resubmit error:", error);
+          res.status(500).send({ message: "Internal server error." });
         }
-
-        res.send({ message: "Request resubmitted successfully." });
-      } catch (error) {
-        console.error("Resubmit error:", error);
-        res.status(500).send({ message: "Internal server error." });
       }
-    });
+    );
 
     // Send a ping to confirm a successful connection
     await client.db("admin").command({ ping: 1 });
