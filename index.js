@@ -186,6 +186,18 @@ async function run() {
         res.status(500).send({ message: err.message });
       }
     });
+    // PATCH user info
+    app.patch("/users/email/:email", verifyJwt, async (req, res) => {
+      const email = req.params.email;
+      const updateData = req.body;
+
+      const result = await usersCollection.updateOne(
+        { email },
+        { $set: updateData }
+      );
+
+      res.send(result);
+    });
 
     //Teachers Zone*********************
     app.post("/teacher-requests", verifyJwt, async (req, res) => {
@@ -271,6 +283,8 @@ async function run() {
       res.send(result);
     });
 
+    // Admin Zone
+
     // Shared Endpoint ************************
 
     // Update user role conditionally(Make admin, role change for teacher request reject/accept)
@@ -316,8 +330,6 @@ async function run() {
 
       res.send(users);
     });
-
-    // Admin Zone
 
     // ****************************************************************************///
     // Send a ping to confirm a successful connection
