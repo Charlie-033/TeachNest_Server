@@ -303,19 +303,19 @@ async function run() {
     });
 
     // Get all users
-    // app.get("/users", verifyJwt, async (req, res) => {
-    //   const search = req.query.search || "";
-    //   const users = await usersCollection
-    //     .find({
-    //       $or: [
-    //         { name: { $regex: search, $options: "i" } },
-    //         { email: { $regex: search, $options: "i" } },
-    //       ],
-    //     })
-    //     .toArray();
+    app.get("/users", verifyJwt, async (req, res) => {
+      const search = req.query.search || "";
+      const users = await usersCollection
+        .find({
+          $or: [
+            { name: { $regex: search, $options: "i" } },
+            { email: { $regex: search, $options: "i" } },
+          ],
+        })
+        .toArray();
 
-    //   res.send(users);
-    // });
+      res.send(users);
+    });
 
     // Admin Zone
 
