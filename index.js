@@ -71,6 +71,7 @@ async function run() {
     const db = client.db("TeachNest");
     const usersCollection = db.collection("users");
     const teacherRequestsCollection = db.collection("teacherRequests");
+    const classesCollection = db.collection('classes')
 
     // Role based middleware
     // verifyAdmin middleware
@@ -281,6 +282,20 @@ async function run() {
         { $set: { status } }
       );
       res.send(result);
+    });
+
+    // Class added by teacher
+    app.post("/classes", verifyJwt, async (req, res) => {
+      const classData = req.body;
+      classData.createdAt = new Date();
+
+      try {
+        const result = await classesCollection.insertOne(classData);
+        res.send(result);
+      } catch (error) {
+        console.error("Error inserting class:", error);
+        res.status(500).send({ message: "Failed to add class", error });
+      }
     });
 
     // Admin Zone
