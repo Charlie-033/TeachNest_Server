@@ -1,4 +1,4 @@
-const { MongoClient, ServerApiVersion } = require("mongodb");
+const { MongoClient, ServerApiVersion, ObjectId } = require("mongodb");
 const express = require("express");
 const app = express();
 const cors = require("cors");
@@ -141,8 +141,8 @@ async function run() {
       const email = req.query.email;
       const decodedEmail = req.tokenEmail;
 
-      console.log("User from JWT ==>", decodedEmail);
-      console.log("User from query ==>", email);
+      // console.log("User from JWT ==>", decodedEmail);
+      // console.log("User from query ==>", email);
       if (decodedEmail !== email) {
         res.status(403).send({ message: "Forbidden Access!" });
       }
@@ -173,8 +173,8 @@ async function run() {
       if (req.tokenEmail !== email) {
         return res.status(403).send({ message: "Forbidden Access!" });
       }
-      if(!email){
-        return res.status(400).send({error: 'Email is required!'})
+      if (!email) {
+        return res.status(400).send({ error: "Email is required!" });
       }
 
       try {
@@ -187,30 +187,45 @@ async function run() {
       }
     });
 
-    //Teachers Zone
-    // Be a teacher
+    //Teachers Zone*********************
     app.post("/teacher-requests", verifyJwt, async (req, res) => {
       try {
         const request = req.body;
 
-        // Check for existing request by email + category
+        // // ✅ Ensure users can only submit for their own email
+        // if (req.tokenEmail !== request.email) {
+        //   return res.status(403).send({ message: "Forbidden: Email mismatch" });
+        // }
+
+        // Check if user already submitted any request
         const existing = await teacherRequestsCollection.findOne({
           email: request.email,
-          category: request.category,
         });
 
         if (existing) {
           return res.status(400).send({
-            message: `You have already submitted a request for the ${request.category} category.`,
+            message: `You have already submitted a teacher request.`,
           });
         }
 
-        // Insert new request
+        // Insert the request with default "pending" status
+        request.status = "pending";
         const result = await teacherRequestsCollection.insertOne(request);
         res.status(201).send(result);
       } catch (err) {
         console.error("Error submitting teacher request:", err);
         res.status(500).send({ message: "Failed to submit request" });
+      }
+    });
+
+    // GET all teacher requests
+    app.get("/teacher-requests", async (req, res) => {
+      try {
+        const result = await teacherRequestsCollection.find().toArray();
+        res.send(result);
+      } catch (error) {
+        console.error("Failed to fetch teacher requests:", error);
+        res.status(500).send({ message: "Failed to fetch teacher requests" });
       }
     });
 
@@ -245,6 +260,66 @@ async function run() {
       }
     );
 
+    // PATCH teacher request status
+    app.patch("/teacher-requests/:id", async (req, res) => {
+      const { status } = req.body;
+      const id = req.params.id;
+      const result = await teacherRequestsCollection.updateOne(
+        { _id: new ObjectId(id) },
+        { $set: { status } }
+      );
+      res.send(result);
+    });
+
+    // Shared Endpoint ************************
+
+    // Update user role conditionally(Make admin, role change for teacher request reject/accept)
+    app.patch("/users/role/:email", verifyJwt, async (req, res) => {
+      try {
+        const email = req.params.email;
+        const { role } = req.body;
+
+        const validRoles = ["admin", "teacher", "student"];
+        if (!role || !validRoles.includes(role)) {
+          return res.status(400).send({ message: "Invalid role provided" });
+        }
+
+        const result = await usersCollection.updateOne(
+          { email },
+          { $set: { role } }
+        );
+
+        if (result.modifiedCount === 0) {
+          return res
+            .status(404)
+            .send({ message: "User not found or role unchanged" });
+        }
+
+        res.send({ message: `Role updated to ${role}`, result });
+      } catch (err) {
+        console.error("Error updating user role:", err);
+        res.status(500).send({ message: "Server error updating role" });
+      }
+    });
+
+    // Get all users
+    // app.get("/users", verifyJwt, async (req, res) => {
+    //   const search = req.query.search || "";
+    //   const users = await usersCollection
+    //     .find({
+    //       $or: [
+    //         { name: { $regex: search, $options: "i" } },
+    //         { email: { $regex: search, $options: "i" } },
+    //       ],
+    //     })
+    //     .toArray();
+
+    //   res.send(users);
+    // });
+
+    // Admin Zone
+
+    // ****************************************************************************///
     // Send a ping to confirm a successful connection
     await client.db("admin").command({ ping: 1 });
     console.log(
