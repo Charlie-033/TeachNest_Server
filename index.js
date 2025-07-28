@@ -72,6 +72,10 @@ async function run() {
     const usersCollection = db.collection("users");
     const teacherRequestsCollection = db.collection("teacherRequests");
     const classesCollection = db.collection("classes");
+    const assignmentCollection = db.collection("assignments");
+    const submissionCollection = db.collection("submissions");
+    const feedbackCollection = db.collection("feedbacks");
+    const paymentCollection = db.collection("payments");
 
     // Role based middleware
     // verifyAdmin middleware
@@ -305,7 +309,7 @@ async function run() {
     });
 
     // GET class by ID
-    app.get("/classes/:id",verifyJwt, verifyTeacher, async (req, res) => {
+    app.get("/classes/:id", verifyJwt, verifyTeacher, async (req, res) => {
       try {
         const id = req.params.id;
 
@@ -355,7 +359,23 @@ async function run() {
       res.send(result);
     });
 
-    // Admin Zone
+    // POST new assignment
+    app.post("/assignments",verifyJwt,verifyTeacher, async (req, res) => {
+      const newAssignment = req.body;
+      const result = await assignmentCollection.insertOne(newAssignment);
+      res.send(result);
+    });
+
+    // GET total assignment count
+    app.get("/assignments/count/:classId",verifyJwt,verifyTeacher, async (req, res) => {
+      const classId = req.params.classId;
+      const count = await assignmentCollection.countDocuments({
+        classId
+      });
+      res.send({ count });
+    });
+
+    // Admin Zone*********************
     // Get all classes (Admin)
     app.get("/classes", verifyJwt, verifyAdmin, async (req, res) => {
       try {
@@ -395,39 +415,42 @@ async function run() {
       }
     });
 
-    // Shared Endpoint ************************
-
     // Update user role conditionally(Make admin, role change for teacher request reject/accept)
-    app.patch("/users/role/:email", verifyJwt, async (req, res) => {
-      try {
-        const email = req.params.email;
-        const { role } = req.body;
+    app.patch(
+      "/users/role/:email",
+      verifyJwt,
+      verifyAdmin,
+      async (req, res) => {
+        try {
+          const email = req.params.email;
+          const { role } = req.body;
 
-        const validRoles = ["admin", "teacher", "student"];
-        if (!role || !validRoles.includes(role)) {
-          return res.status(400).send({ message: "Invalid role provided" });
+          const validRoles = ["admin", "teacher", "student"];
+          if (!role || !validRoles.includes(role)) {
+            return res.status(400).send({ message: "Invalid role provided" });
+          }
+
+          const result = await usersCollection.updateOne(
+            { email },
+            { $set: { role } }
+          );
+
+          if (result.modifiedCount === 0) {
+            return res
+              .status(404)
+              .send({ message: "User not found or role unchanged" });
+          }
+
+          res.send({ message: `Role updated to ${role}`, result });
+        } catch (err) {
+          console.error("Error updating user role:", err);
+          res.status(500).send({ message: "Server error updating role" });
         }
-
-        const result = await usersCollection.updateOne(
-          { email },
-          { $set: { role } }
-        );
-
-        if (result.modifiedCount === 0) {
-          return res
-            .status(404)
-            .send({ message: "User not found or role unchanged" });
-        }
-
-        res.send({ message: `Role updated to ${role}`, result });
-      } catch (err) {
-        console.error("Error updating user role:", err);
-        res.status(500).send({ message: "Server error updating role" });
       }
-    });
+    );
 
     // Get all users
-    app.get("/users", verifyJwt, async (req, res) => {
+    app.get("/users", verifyJwt, verifyAdmin, async (req, res) => {
       const search = req.query.search || "";
       const users = await usersCollection
         .find({
