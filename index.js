@@ -114,6 +114,26 @@ async function run() {
       next();
     };
 
+    // verify Teacher or Admin middleware
+    const verifyTeacherOrAdmin = async (req, res, next) => {
+      const email = req.tokenEmail;
+
+      try {
+        const user = await req.db.collection("users").findOne({ email });
+
+        if (!user || (user.role !== "admin" && user.role !== "teacher")) {
+          return res
+            .status(403)
+            .send({ message: "Forbidden: Only admins or teachers allowed!" });
+        }
+
+        next();
+      } catch (error) {
+        console.error("Error in verifyTeacherOrAdmin:", error);
+        res.status(500).send({ message: "Server error checking user role" });
+      }
+    };
+
     // Users Zone
     // Create user
     app.post("/users", async (req, res) => {
@@ -309,26 +329,31 @@ async function run() {
     });
 
     // GET class by ID
-    app.get("/classes/:id", verifyJwt, verifyTeacher, async (req, res) => {
-      try {
-        const id = req.params.id;
+    app.get(
+      "/classes/:id",
+      verifyJwt,
+      verifyTeacher,
+      async (req, res) => {
+        try {
+          const id = req.params.id;
 
-        const classItem = await classesCollection.findOne({
-          _id: new ObjectId(id),
-        });
+          const classItem = await classesCollection.findOne({
+            _id: new ObjectId(id),
+          });
 
-        if (!classItem) {
-          return res.status(404).send({ message: "Class not found" });
+          if (!classItem) {
+            return res.status(404).send({ message: "Class not found" });
+          }
+
+          res.send(classItem);
+        } catch (err) {
+          console.error("Error fetching class:", err);
+          res.status(500).send({ message: "Server error fetching class" });
         }
-
-        res.send(classItem);
-      } catch (err) {
-        console.error("Error fetching class:", err);
-        res.status(500).send({ message: "Server error fetching class" });
       }
-    });
+    );
     // DELETE class by ID
-    app.delete("/classes/:id", verifyJwt, verifyTeacher, async (req, res) => {
+    app.delete("/classes/:id", verifyTeacher, async (req, res) => {
       const classId = req.params.id;
 
       try {
@@ -360,20 +385,25 @@ async function run() {
     });
 
     // POST new assignment
-    app.post("/assignments",verifyJwt,verifyTeacher, async (req, res) => {
+    app.post("/assignments", verifyJwt, verifyTeacher, async (req, res) => {
       const newAssignment = req.body;
       const result = await assignmentCollection.insertOne(newAssignment);
       res.send(result);
     });
 
     // GET total assignment count
-    app.get("/assignments/count/:classId",verifyJwt,verifyTeacher, async (req, res) => {
-      const classId = req.params.classId;
-      const count = await assignmentCollection.countDocuments({
-        classId
-      });
-      res.send({ count });
-    });
+    app.get(
+      "/assignments/count/:classId",
+      verifyJwt,
+      verifyTeacher,
+      async (req, res) => {
+        const classId = req.params.classId;
+        const count = await assignmentCollection.countDocuments({
+          classId
+        });
+        res.send({ count });
+      }
+    );
 
     // Admin Zone*********************
     // Get all classes (Admin)
@@ -464,6 +494,55 @@ async function run() {
       res.send(users);
     });
 
+     // GET total assignment count
+    app.get(
+  "/assignments/count/admin/:classId",
+  verifyJwt,
+  verifyAdmin,
+  async (req, res) => {
+    try {
+      const classId = req.params.classId;
+
+
+      const count = await assignmentCollection.countDocuments({
+        classId
+      });
+
+      res.send({ count });
+    } catch (error) {
+      console.error("Error counting assignments:", error);
+      res.status(500).send({ message: "Internal server error" });
+    }
+  }
+);
+
+     // GET class by ID
+    app.get(
+      "/classes/admin/:id",
+      verifyJwt,
+      verifyAdmin,
+      async (req, res) => {
+        try {
+          const id = req.params.id;
+
+          const classItem = await classesCollection.findOne({
+            _id: new ObjectId(id),
+          });
+
+          if (!classItem) {
+            return res.status(404).send({ message: "Class not found" });
+          }
+
+          res.send(classItem);
+        } catch (err) {
+          console.error("Error fetching class:", err);
+          res.status(500).send({ message: "Server error fetching class" });
+        }
+      }
+    );
+
+
+   
     // ****************************************************************************///
     // Send a ping to confirm a successful connection
     await client.db("admin").command({ ping: 1 });
