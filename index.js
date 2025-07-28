@@ -141,9 +141,6 @@ async function run() {
     app.get("/users/email", verifyJwt, async (req, res) => {
       const email = req.query.email;
       const decodedEmail = req.tokenEmail;
-
-      // console.log("User from JWT ==>", decodedEmail);
-      // console.log("User from query ==>", email);
       if (decodedEmail !== email) {
         res.status(403).send({ message: "Forbidden Access!" });
       }
@@ -232,7 +229,7 @@ async function run() {
     });
 
     // GET all teacher requests
-    app.get("/teacher-requests", async (req, res) => {
+    app.get("/teacher-requests", verifyJwt, verifyAdmin, async (req, res) => {
       try {
         const result = await teacherRequestsCollection.find().toArray();
         res.send(result);
@@ -246,6 +243,7 @@ async function run() {
     app.patch(
       "/teacher-requests/:email/resubmit",
       verifyJwt,
+      verifyTeacher,
       async (req, res) => {
         const email = req.params.email;
         try {
@@ -274,7 +272,7 @@ async function run() {
     );
 
     // PATCH teacher request status
-    app.patch("/teacher-requests/:id", async (req, res) => {
+    app.patch("/teacher-requests/:id", verifyJwt, async (req, res) => {
       const { status } = req.body;
       const id = req.params.id;
       const result = await teacherRequestsCollection.updateOne(
@@ -305,8 +303,28 @@ async function run() {
       const classes = await classesCollection.find({ email }).toArray();
       res.send(classes);
     });
+
+    // GET class by ID
+    app.get("/classes/:id",verifyJwt, verifyTeacher, async (req, res) => {
+      try {
+        const id = req.params.id;
+
+        const classItem = await classesCollection.findOne({
+          _id: new ObjectId(id),
+        });
+
+        if (!classItem) {
+          return res.status(404).send({ message: "Class not found" });
+        }
+
+        res.send(classItem);
+      } catch (err) {
+        console.error("Error fetching class:", err);
+        res.status(500).send({ message: "Server error fetching class" });
+      }
+    });
     // DELETE class by ID
-    app.delete("/classes/:id", verifyJwt, async (req, res) => {
+    app.delete("/classes/:id", verifyJwt, verifyTeacher, async (req, res) => {
       const classId = req.params.id;
 
       try {
@@ -323,6 +341,18 @@ async function run() {
         console.error("Error deleting class:", error);
         res.status(500).send({ message: "Failed to delete class" });
       }
+    });
+    // Update class by ID
+    app.patch("/classes/:id", verifyJwt, verifyTeacher, async (req, res) => {
+      const id = req.params.id;
+      const updated = req.body;
+
+      const result = await classesCollection.updateOne(
+        { _id: new ObjectId(id) },
+        { $set: updated }
+      );
+
+      res.send(result);
     });
 
     // Admin Zone
