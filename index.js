@@ -5,6 +5,7 @@ const cors = require("cors");
 require("dotenv").config();
 const port = process.env.PORT || 5001;
 const jwt = require("jsonwebtoken");
+const stripe = require("stripe")(process.env.PAYMENT_SECRET_KEY);
 
 // middleware
 app.use(
@@ -105,7 +106,7 @@ async function run() {
     // verifyStudent middleware
     const verifyStudent = async (req, res, next) => {
       const email = req.tokenEmail;
-      const user = await req.db.collection("users").findOne({ email });
+      const user = await usersCollection.findOne({ email });
 
       if (!user || user.role !== "student") {
         return res.status(403).send({ message: "Forbidden: Students only!" });
@@ -329,29 +330,24 @@ async function run() {
     });
 
     // GET class by ID
-    app.get(
-      "/classes/:id",
-      verifyJwt,
-      verifyTeacher,
-      async (req, res) => {
-        try {
-          const id = req.params.id;
+    app.get("/classes/:id", verifyJwt, async (req, res) => {
+      try {
+        const id = req.params.id;
 
-          const classItem = await classesCollection.findOne({
-            _id: new ObjectId(id),
-          });
+        const classItem = await classesCollection.findOne({
+          _id: new ObjectId(id),
+        });
 
-          if (!classItem) {
-            return res.status(404).send({ message: "Class not found" });
-          }
-
-          res.send(classItem);
-        } catch (err) {
-          console.error("Error fetching class:", err);
-          res.status(500).send({ message: "Server error fetching class" });
+        if (!classItem) {
+          return res.status(404).send({ message: "Class not found" });
         }
+
+        res.send(classItem);
+      } catch (err) {
+        console.error("Error fetching class:", err);
+        res.status(500).send({ message: "Server error fetching class" });
       }
-    );
+    });
     // DELETE class by ID
     app.delete("/classes/:id", verifyTeacher, async (req, res) => {
       const classId = req.params.id;
@@ -399,7 +395,7 @@ async function run() {
       async (req, res) => {
         const classId = req.params.classId;
         const count = await assignmentCollection.countDocuments({
-          classId
+          classId,
         });
         res.send({ count });
       }
@@ -494,55 +490,179 @@ async function run() {
       res.send(users);
     });
 
-     // GET total assignment count
+    // GET total assignment count
     app.get(
-  "/assignments/count/admin/:classId",
-  verifyJwt,
-  verifyAdmin,
-  async (req, res) => {
-    try {
-      const classId = req.params.classId;
-
-
-      const count = await assignmentCollection.countDocuments({
-        classId
-      });
-
-      res.send({ count });
-    } catch (error) {
-      console.error("Error counting assignments:", error);
-      res.status(500).send({ message: "Internal server error" });
-    }
-  }
-);
-
-     // GET class by ID
-    app.get(
-      "/classes/admin/:id",
+      "/assignments/count/admin/:classId",
       verifyJwt,
       verifyAdmin,
       async (req, res) => {
         try {
-          const id = req.params.id;
+          const classId = req.params.classId;
 
-          const classItem = await classesCollection.findOne({
-            _id: new ObjectId(id),
+          const count = await assignmentCollection.countDocuments({
+            classId,
           });
 
-          if (!classItem) {
-            return res.status(404).send({ message: "Class not found" });
-          }
-
-          res.send(classItem);
-        } catch (err) {
-          console.error("Error fetching class:", err);
-          res.status(500).send({ message: "Server error fetching class" });
+          res.send({ count });
+        } catch (error) {
+          console.error("Error counting assignments:", error);
+          res.status(500).send({ message: "Internal server error" });
         }
       }
     );
 
+    // GET class by ID
+    app.get("/classes/admin/:id", verifyJwt, verifyAdmin, async (req, res) => {
+      try {
+        const id = req.params.id;
 
-   
+        const classItem = await classesCollection.findOne({
+          _id: new ObjectId(id),
+        });
+
+        if (!classItem) {
+          return res.status(404).send({ message: "Class not found" });
+        }
+
+        res.send(classItem);
+      } catch (err) {
+        console.error("Error fetching class:", err);
+        res.status(500).send({ message: "Server error fetching class" });
+      }
+    });
+
+    // // Student Endpoint
+
+    // ✅ Get all approved classes
+    app.get("/class/approved", verifyJwt, verifyStudent, async (req, res) => {
+      try {
+        const approvedClasses = await classesCollection
+          .find({ status: "accepted" })
+          .toArray();
+
+        res.send(approvedClasses);
+      } catch (error) {
+        res.status(500).send({ message: "Failed to fetch approved classes" });
+      }
+    });
+
+    // GET accepted class by ID
+    app.get(
+      "/class/approved/:id",
+      verifyJwt,
+      verifyStudent,
+      async (req, res) => {
+        try {
+          const id = req.params.id;
+
+          const approvedClass = await classesCollection.findOne({
+            _id: new ObjectId(id),
+            status: "accepted",
+          });
+
+          if (!approvedClass) {
+            return res
+              .status(404)
+              .send({ message: "Class not found or not accepted" });
+          }
+
+          res.send(approvedClass);
+        } catch (error) {
+          console.error("Error fetching approved class:", error);
+          res.status(500).send({ message: "Failed to fetch class by ID" });
+        }
+      }
+    );
+
+    // Create stripe payment intent
+    app.post("/create-payment-intent", verifyJwt, async (req, res) => {
+      const { classId } = req.body;
+
+      if (!classId) {
+        return res.status(400).send({ message: "Class ID is required" });
+      }
+
+      try {
+        const selectedClass = await classesCollection.findOne({
+          _id: new ObjectId(classId),
+        });
+
+        if (!selectedClass) {
+          return res.status(404).send({ message: "Class not found" });
+        }
+
+        const totalPrice = Math.round(selectedClass?.price * 100); // use 'price' instead of 'amount'
+
+        const paymentIntent = await stripe.paymentIntents.create({
+          amount: totalPrice, // amount in cents
+          currency: "usd",
+          payment_method_types: ["card"],
+        });
+
+        res.send({ clientSecret: paymentIntent.client_secret });
+      } catch (error) {
+        console.error("Stripe PaymentIntent error:", error);
+        res.status(500).send({ error: error.message });
+      }
+    });
+
+    //** */ Record payment history and update payment status
+    app.post("/payments", verifyJwt, async (req, res) => {
+      const { classId, email, amount, paymentMethod, transactionId } = req.body;
+
+      if (!email || !classId || !amount) {
+        return res
+          .status(400)
+          .send({ message: "Require email, classId, and amount!" });
+      }
+
+      try {
+        // ✅ Check if user already paid for this class
+        const existingPayment = await paymentCollection.findOne({
+          classId,
+          email,
+        });
+
+        if (existingPayment) {
+          return res
+            .status(409)
+            .send({ message: "You have already paid for this class." });
+        }
+
+        // ✅ Update class's enrolled count
+        const updateResult = await classesCollection.updateOne(
+          { _id: new ObjectId(classId) },
+          { $inc: { enrolled: 1 } }
+        );
+
+        if (updateResult.modifiedCount === 0) {
+          return res
+            .status(404)
+            .send({ message: "Class not found or already updated." });
+        }
+
+        // ✅ Insert payment record
+        const paymentDoc = {
+          classId,
+          email,
+          amount,
+          paymentMethod,
+          transactionId,
+          paid_at: new Date(),
+        };
+
+        const paymentResult = await paymentCollection.insertOne(paymentDoc);
+
+        res.status(201).send({
+          message: "Payment successful and stored in DB.",
+          paymentResult,
+        });
+      } catch (error) {
+        console.error("Payment error:", error);
+        res.status(500).send({ message: "Server error", error });
+      }
+    });
+
     // ****************************************************************************///
     // Send a ping to confirm a successful connection
     await client.db("admin").command({ ping: 1 });
