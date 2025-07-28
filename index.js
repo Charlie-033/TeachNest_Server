@@ -71,7 +71,7 @@ async function run() {
     const db = client.db("TeachNest");
     const usersCollection = db.collection("users");
     const teacherRequestsCollection = db.collection("teacherRequests");
-    const classesCollection = db.collection('classes')
+    const classesCollection = db.collection("classes");
 
     // Role based middleware
     // verifyAdmin middleware
@@ -285,7 +285,7 @@ async function run() {
     });
 
     // Class added by teacher
-    app.post("/classes", verifyJwt, async (req, res) => {
+    app.post("/classes", verifyJwt, verifyTeacher, async (req, res) => {
       const classData = req.body;
       classData.createdAt = new Date();
 
@@ -297,8 +297,73 @@ async function run() {
         res.status(500).send({ message: "Failed to add class", error });
       }
     });
+    // GET classes by teacher email
+    app.get("/classes/teacher", verifyJwt, verifyTeacher, async (req, res) => {
+      const email = req.query.email;
+      if (!email) return res.status(400).send({ message: "Email required" });
+
+      const classes = await classesCollection.find({ email }).toArray();
+      res.send(classes);
+    });
+    // DELETE class by ID
+    app.delete("/classes/:id", verifyJwt, async (req, res) => {
+      const classId = req.params.id;
+
+      try {
+        const result = await classesCollection.deleteOne({
+          _id: new ObjectId(classId),
+        });
+
+        if (result.deletedCount === 0) {
+          return res.status(404).send({ message: "Class not found" });
+        }
+
+        res.send({ message: "Class deleted successfully", result });
+      } catch (error) {
+        console.error("Error deleting class:", error);
+        res.status(500).send({ message: "Failed to delete class" });
+      }
+    });
 
     // Admin Zone
+    // Get all classes (Admin)
+    app.get("/classes", verifyJwt, verifyAdmin, async (req, res) => {
+      try {
+        const classes = await classesCollection.find().toArray();
+        res.send(classes);
+      } catch (error) {
+        console.error("Failed to fetch classes:", error);
+        res.status(500).send({ message: "Server error fetching classes" });
+      }
+    });
+
+    // Update class status
+    app.patch("/classes/:id", verifyJwt, verifyAdmin, async (req, res) => {
+      try {
+        const classId = req.params.id;
+        const { status } = req.body;
+
+        if (!["accepted", "rejected"].includes(status)) {
+          return res.status(400).send({ message: "Invalid status value" });
+        }
+
+        const result = await classesCollection.updateOne(
+          { _id: new ObjectId(classId) },
+          { $set: { status } }
+        );
+
+        if (result.modifiedCount === 0) {
+          return res
+            .status(404)
+            .send({ message: "Class not found or already updated" });
+        }
+
+        res.send({ message: `Class status updated to ${status}`, result });
+      } catch (error) {
+        console.error("Error updating class status:", error);
+        res.status(500).send({ message: "Server error updating class status" });
+      }
+    });
 
     // Shared Endpoint ************************
 
