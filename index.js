@@ -8,13 +8,14 @@ const jwt = require("jsonwebtoken");
 const stripe = require("stripe")(process.env.PAYMENT_SECRET_KEY);
 
 // middleware
-app.use(
-  cors({
-    origin: ["http://localhost:5173"],
-    credentials: true,
-    allowedHeaders: ["Content-Type", "Authorization"],
-  })
-);
+// app.use(
+//   cors({
+//     origin: ["http://localhost:5173"],
+//     credentials: true,
+//     allowedHeaders: ["Content-Type", "Authorization"], ////for cookie
+//   })
+// );
+app.use(cors());
 app.use(express.json());
 
 // Middlewares
@@ -68,7 +69,7 @@ const client = new MongoClient(uri, {
 async function run() {
   try {
     // Connect the client to the server	(optional starting in v4.7)
-    await client.connect();
+    // await client.connect();
     const db = client.db("TeachNest");
     const usersCollection = db.collection("users");
     const teacherRequestsCollection = db.collection("teacherRequests");
@@ -349,7 +350,7 @@ async function run() {
       }
     });
     // DELETE class by ID
-    app.delete("/classes/:id", verifyTeacher, async (req, res) => {
+    app.delete("/classes/:id", verifyJwt, verifyTeacher, async (req, res) => {
       const classId = req.params.id;
 
       try {
@@ -414,7 +415,7 @@ async function run() {
     });
 
     // Update class status
-    app.patch("/classes/:id", verifyJwt, verifyAdmin, async (req, res) => {
+    app.patch("/class/:id", verifyJwt, verifyAdmin, async (req, res) => {
       try {
         const classId = req.params.id;
         const { status } = req.body;
@@ -534,16 +535,26 @@ async function run() {
     // // Student Endpoint
 
     // ✅ Get all approved classes
-    app.get("/class/approved", verifyJwt, async (req, res) => {
-      try {
-        const approvedClasses = await classesCollection
-          .find({ status: "accepted" })
-          .toArray();
+    app.get("/class/approved", async (req, res) => {
+      const page = parseInt(req.query.page) || 1;
+      const limit = parseInt(req.query.limit) || 9;
+      const skip = (page - 1) * limit;
 
-        res.send(approvedClasses);
-      } catch (error) {
-        res.status(500).send({ message: "Failed to fetch approved classes" });
-      }
+      const query = { status: "accepted" };
+      const total = await classesCollection.countDocuments(query);
+
+      const data = await classesCollection
+        .find(query)
+        .skip(skip)
+        .limit(limit)
+        .sort({ enrolled: -1 }) // optional: sort by popularity
+        .toArray();
+
+      res.send({
+        data,
+        totalPages: Math.ceil(total / limit),
+        currentPage: page,
+      });
     });
 
     // GET accepted class by ID
@@ -740,7 +751,7 @@ async function run() {
     });
 
     // Count total assignment submissions for a class
-    app.get("/submissions/count/:classId", async (req, res) => {
+    app.get("/submissions/count/:classId", verifyJwt, async (req, res) => {
       const classId = req.params.classId;
 
       try {
@@ -825,7 +836,9 @@ async function run() {
     app.get("/website-stats", async (req, res) => {
       try {
         const totalUsers = await usersCollection.estimatedDocumentCount();
-        const totalClasses = await classesCollection.countDocuments({status : 'accepted'});
+        const totalClasses = await classesCollection.countDocuments({
+          status: "accepted",
+        });
         const totalEnrollments = await classesCollection
           .aggregate([{ $group: { _id: null, total: { $sum: "$enrolled" } } }])
           .toArray();
