@@ -662,6 +662,103 @@ async function run() {
         res.status(500).send({ message: "Server error", error });
       }
     });
+    // GET /payments/status
+    app.get("/payments/status", verifyJwt, verifyStudent, async (req, res) => {
+      const { email, classId } = req.query;
+
+      if (!email || !classId) {
+        return res.status(400).send({ paid: false });
+      }
+
+      const existing = await paymentCollection.findOne({ email, classId });
+
+      res.send({ paid: !!existing });
+    });
+
+    // Students Enrolled Classes
+    app.get("/enrolled-classes", verifyJwt, verifyStudent, async (req, res) => {
+      const email = req.query.email;
+      if (!email) return res.status(400).send({ message: "Email required" });
+
+      //* Get all payment records
+      const payments = await paymentCollection.find({ email }).toArray();
+      const classIds = payments.map((p) => new ObjectId(p.classId));
+
+      //* Fetch class details from class collection
+      const enrolledClasses = await classesCollection
+        .find({ _id: { $in: classIds } })
+        .toArray();
+
+      res.send(enrolledClasses);
+    });
+
+    // Assignment by classId
+    app.get("/assignments/:classId", verifyJwt, async (req, res) => {
+      const { classId } = req.params;
+      const assignments = await assignmentCollection
+        .find({ classId })
+        .toArray();
+      res.send(assignments);
+    });
+
+    // POST : Submit an Assignment
+    app.post("/submissions", verifyJwt, verifyStudent, async (req, res) => {
+      const { classId, assignmentId, studentEmail, submissionText } = req.body;
+      // console.log(classId,assignmentId,studentEmail,submissionText)
+
+      if (!classId || !assignmentId || !studentEmail || !submissionText) {
+        return res.status(400).send({ message: "Missing required fields" });
+      }
+
+      // Check if already submitted
+      const existing = await submissionCollection.findOne({
+        assignmentId,
+        studentEmail,
+      });
+      if (existing) {
+        return res.status(409).send({ message: "Already submitted" });
+      }
+
+      const submissionDoc = {
+        classId,
+        assignmentId,
+        studentEmail,
+        submissionText,
+        submittedAt: new Date(),
+      };
+
+      // Insert submission
+      const result = await submissionCollection.insertOne(submissionDoc);
+
+      // Increment assignment submission count
+      await assignmentCollection.updateOne(
+        { _id: new ObjectId(assignmentId) },
+        { $inc: { submissionCount: 1 } }
+      );
+
+      res.status(201).send({ message: "Submission successful", result });
+    });
+
+    // Feedback of a class
+    app.post("/feedback", verifyJwt, async (req, res) => {
+      const { classId, email, rating, description } = req.body;
+      console.log(classId,email,rating,description)
+
+      if (!classId || !email || !rating || !description) {
+        return res.status(400).send({ message: "Missing TER fields" });
+      }
+
+      const report = {
+        classId,
+        email,
+        rating,
+        description,
+        submittedAt: new Date(),
+      };
+
+      const result = await feedbackCollection.insertOne(report);
+      res.status(201).send({ message: "TER submitted", result });
+    });
 
     // ****************************************************************************///
     // Send a ping to confirm a successful connection
