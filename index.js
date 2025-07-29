@@ -534,7 +534,7 @@ async function run() {
     // // Student Endpoint
 
     // ✅ Get all approved classes
-    app.get("/class/approved", verifyJwt, verifyStudent, async (req, res) => {
+    app.get("/class/approved", verifyJwt, async (req, res) => {
       try {
         const approvedClasses = await classesCollection
           .find({ status: "accepted" })
@@ -739,18 +739,52 @@ async function run() {
       res.status(201).send({ message: "Submission successful", result });
     });
 
-    // Feedback of a class
-    app.post("/feedback", verifyJwt, async (req, res) => {
+    // Count total assignment submissions for a class
+    app.get("/submissions/count/:classId", async (req, res) => {
+      const classId = req.params.classId;
+
+      try {
+        const count = await submissionCollection.countDocuments({
+          classId: classId,
+        });
+
+        res.send({ count });
+      } catch (err) {
+        console.error("Error counting submissions:", err);
+        res.status(500).send({ message: "Failed to count submissions" });
+      }
+    });
+
+    // Feedback of a class (POST)
+    app.post("/feedback", verifyJwt, verifyStudent, async (req, res) => {
       const { classId, email, rating, description } = req.body;
-      console.log(classId,email,rating,description)
+      console.log(classId, email, rating, description);
 
       if (!classId || !email || !rating || !description) {
         return res.status(400).send({ message: "Missing TER fields" });
       }
+      const objectClassId = new ObjectId(classId);
+
+      const existing = await feedbackCollection.findOne({
+        classId: objectClassId,
+        email,
+      });
+
+      if (existing) {
+        return res.status(409).send({ message: "Feedback already submitted" });
+      }
+
+      // Fetch class info
+      const classData = await classesCollection.findOne({ _id: objectClassId });
+      if (!classData) {
+        return res.status(404).send({ message: "Class not found" });
+      }
 
       const report = {
+        title: classData.title,
         classId,
         email,
+        teacherName: classData.name,
         rating,
         description,
         submittedAt: new Date(),
@@ -758,6 +792,55 @@ async function run() {
 
       const result = await feedbackCollection.insertOne(report);
       res.status(201).send({ message: "TER submitted", result });
+    });
+
+    // GET feedback for carousel
+    app.get("/feedbacks", async (req, res) => {
+      try {
+        const feedbacks = await feedbackCollection.find().toArray();
+        res.send(feedbacks);
+      } catch (err) {
+        res.status(500).send({ message: "Failed to fetch feedbacks" });
+      }
+    });
+
+    // Sorting section
+    // Get Top Enrolled Classes
+    app.get("/sort/popular-class", async (req, res) => {
+      try {
+        const classes = await classesCollection
+          .find({ status: "accepted" }) // only accepted/approved classes
+          .sort({ enrolled: -1 }) // sort by highest enrollment
+          .limit(6)
+          .toArray();
+
+        res.send(classes);
+      } catch (error) {
+        console.error("Failed to fetch popular classes:", error);
+        res.status(500).send({ message: "Internal Server Error" });
+      }
+    });
+
+    // Get website stats
+    app.get("/website-stats", async (req, res) => {
+      try {
+        const totalUsers = await usersCollection.estimatedDocumentCount();
+        const totalClasses = await classesCollection.countDocuments({status : 'accepted'});
+        const totalEnrollments = await classesCollection
+          .aggregate([{ $group: { _id: null, total: { $sum: "$enrolled" } } }])
+          .toArray();
+
+        const enrolledCount = totalEnrollments[0]?.total || 0;
+
+        res.send({
+          totalUsers,
+          totalClasses,
+          totalEnrollments: enrolledCount,
+        });
+      } catch (err) {
+        console.error("Failed to load website stats", err);
+        res.status(500).send({ message: "Internal Server Error" });
+      }
     });
 
     // ****************************************************************************///
